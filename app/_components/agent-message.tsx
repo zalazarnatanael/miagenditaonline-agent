@@ -49,6 +49,7 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
+import { PhotoGallery, galleryOf } from "./photo-gallery";
 
 export type AgentAnswer = {
   readonly optionId?: string;
@@ -92,8 +93,8 @@ export function AgentMessage({
 
 /**
  * A message's parts, with each run of steps (reasoning and calls) gathered into one list. A call
- * that asks a question shows as that question instead, and the model waiting on or cancelling
- * its own tasks isn't activity to show.
+ * that asks a question shows as that question instead, one that shows photos as the photos, and
+ * the model waiting on or cancelling its own tasks isn't activity to show.
  */
 function blocksOf(parts: readonly EveMessagePart[], asks: Asks): (EveMessagePart | Step[])[] {
   const blocks: (EveMessagePart | Step[])[] = [];
@@ -101,7 +102,9 @@ function blocksOf(parts: readonly EveMessagePart[], asks: Asks): (EveMessagePart
     if (part.type === "tool" && part.kind === "control") continue;
     const isStep =
       part.type === "reasoning" ||
-      (part.type === "tool" && asks.questionsFor(part.callId).length === 0);
+      (part.type === "tool" &&
+        asks.questionsFor(part.callId).length === 0 &&
+        galleryOf(part) === undefined);
     const last = blocks.at(-1);
     if (!isStep) blocks.push(part);
     else if (Array.isArray(last)) last.push(part as Step);
@@ -122,7 +125,9 @@ function AgentMessagePart({ asks, part }: { readonly asks: Asks; readonly part: 
       return <AttachmentPart part={part} />;
     case "interaction":
       return <InteractionPrompt asks={asks} part={part} />;
-    case "tool":
+    case "tool": {
+      const gallery = galleryOf(part);
+      if (gallery) return <PhotoGallery gallery={gallery} />;
       return (
         <div className="space-y-4">
           {asks.questionsFor(part.callId).map((question) => {
@@ -143,6 +148,7 @@ function AgentMessagePart({ asks, part }: { readonly asks: Asks; readonly part: 
           })}
         </div>
       );
+    }
     default:
       return null;
   }
