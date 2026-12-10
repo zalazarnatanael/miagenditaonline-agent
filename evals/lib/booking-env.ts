@@ -11,10 +11,13 @@ import { parseEnv } from "node:util";
 const DEFAULT_API_BASE = "http://demo.lvh.me:3012";
 
 /**
- * 🔑 NODE_ENV tiene que ser `development`. `agent/channels/eve.ts` importa `lib/auth.ts`, que
- *    valida las variables del login web (`VERCEL_APP_CLIENT_ID`…) y sólo acepta placeholders en
- *    desarrollo: bajo `eve eval` NODE_ENV viene vacío y el servidor ni arranca («Missing required
- *    environment variable»). Y NUNCA `test`: con `test` eve reemplaza el modelo por uno de mentira.
+ * 🔑 NODE_ENV en `development`, y NUNCA `test`: con `test` eve reemplaza el modelo por uno de mentira.
+ *
+ * 📌 EL MOTIVO ORIGINAL YA NO ESTÁ. Se fijó porque `agent/channels/eve.ts` importaba `lib/auth.ts`, que
+ *    valida las variables del login web y sólo acepta placeholders en desarrollo: con NODE_ENV vacío el
+ *    servidor ni arrancaba. Desde el 2026-12-10 el canal ya no lo importa, y sin esto el servidor
+ *    arranca (medido con la calibración). Queda porque con NODE_ENV vacío no está medido que las
+ *    conversaciones usen el modelo de verdad.
  */
 function useDevelopmentMode(): void {
   Reflect.set(process.env, "NODE_ENV", "development");
