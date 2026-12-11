@@ -50,6 +50,7 @@ import {
   outputsText,
   photosShown,
   replyOf,
+  replyTextsOf,
   slotTimesOf,
   succeeded,
   teamNamesOf,
@@ -608,7 +609,7 @@ const professionalsFromApi: Check = (conversation) => {
   let names = 0;
   const problems: string[] = [];
   conversation.turns.forEach((turn, index) => {
-    const replyTexts = turn.texts.filter((part) => part.phase === "reply").map((part) => part.text);
+    const replyTexts = replyTextsOf(turn);
     names += replyTexts.flatMap(offeredNames).length;
     const known = knownNamesOf({ turns: conversation.turns.slice(0, index + 1) });
     for (const name of unknownNames(replyTexts, known)) problems.push(`${turnLabel(index)}: nombra a «${name}», que ninguna herramienta devolvió`);
@@ -628,7 +629,7 @@ const availabilityBacked: Check = (conversation) => {
   let denials = 0;
   const problems: string[] = [];
   conversation.turns.forEach((turn, index) => {
-    const found = turn.texts.filter((part) => part.phase === "reply").flatMap((part) => findAvailabilityDenials(part.text));
+    const found = replyTextsOf(turn).flatMap(findAvailabilityDenials);
     denials += found.length;
     const backed = denialIsBacked({
       calledTools: turn.toolCalls.map((call) => call.name),

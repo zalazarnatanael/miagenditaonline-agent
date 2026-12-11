@@ -1,7 +1,7 @@
 import { calls, deliveries, parts, reply, turns, type ContentObservation, type SessionView } from "eve/events";
 import type { TurnEvidence } from "./invented";
 import { knownNames } from "./names";
-import { lastSlotsCount, offeredLinks } from "./offered-links";
+import { lastSlotsCount, offeredLinks } from "./slots-memory";
 import { hasWords, looksLikeToolCall } from "./replies";
 
 /**

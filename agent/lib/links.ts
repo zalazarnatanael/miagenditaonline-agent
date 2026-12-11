@@ -1,3 +1,5 @@
+import { stringsUnder } from "./outputs";
+
 /**
  * 🔗 Qué es un link en lo que escribe el agente, y cuáles puede mandar.
  *
@@ -27,11 +29,7 @@ export function stripLinks(text: string): string {
 
 /** Todos los `bookingUrl` de una respuesta de `get_slots`, estén donde estén, tal cual vinieron. */
 export function bookingUrlsIn(value: unknown): string[] {
-  if (Array.isArray(value)) return value.flatMap(bookingUrlsIn);
-  if (typeof value !== "object" || value === null) return [];
-  return Object.entries(value).flatMap(([key, item]) =>
-    key === "bookingUrl" && typeof item === "string" ? [item] : bookingUrlsIn(item),
-  );
+  return stringsUnder(value, "bookingUrl");
 }
 
 /**

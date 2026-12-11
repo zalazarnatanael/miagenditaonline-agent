@@ -12,7 +12,7 @@ import { bookingUrlsIn } from "../../agent/lib/links.js";
 import { isUnanswered, looksLikeToolCall } from "../../agent/lib/replies.js";
 import { inventedData } from "../../agent/lib/invented.js";
 import { namesIn } from "../../agent/lib/names.js";
-import { slotsCountOf } from "../../agent/lib/offered-links.js";
+import { slotsCountOf } from "../../agent/lib/slots-memory.js";
 import { acquireModelBudget, modelRequestsIn, settleModelBudget } from "./rate-gate.js";
 
 export interface ToolCallRecord {
@@ -113,7 +113,7 @@ export function expectedCorrections(
   lastSlotsCount: number | null,
 ): CorrectingHook[] {
   const hooks: CorrectingHook[] = [];
-  const replyTexts = turn.texts.filter((part) => part.phase === "reply").map((part) => part.text);
+  const replyTexts = replyTextsOf(turn);
   // Un solo hook de datos inventados por turno, y cuál lo decide `inventedData`: la misma decisión del agente.
   const invented = inventedData({
     texts: turn.texts.map((part) => part.text),
@@ -300,7 +300,12 @@ export async function converse(t: EveEvalContext, messages: readonly string[]): 
 
 /** El texto final de un turno: lo que la persona lee como respuesta. Vacío si el turno no contestó. */
 export function replyOf(turn: TurnRecord): string {
-  return turn.texts.filter((part) => part.phase === "reply").at(-1)?.text ?? "";
+  return replyTextsOf(turn).at(-1) ?? "";
+}
+
+/** Todo lo que la persona leyó como respuesta en el mensaje, en orden: la primera y las que corrigieron los hooks. */
+export function replyTextsOf(turn: TurnRecord): string[] {
+  return turn.texts.filter((part) => part.phase === "reply").map((part) => part.text);
 }
 
 /** Todas las llamadas a herramientas de la conversación, en el orden en que pasaron. */

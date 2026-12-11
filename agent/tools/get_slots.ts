@@ -2,7 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { fetchBookingApi } from "../lib/booking-api";
 import { rememberNames } from "../lib/names";
-import { rememberSlots } from "../lib/offered-links";
+import { rememberSlots } from "../lib/slots-memory";
 
 /**
  * 📌 SIN `limit`, 3. Sin tope la API devuelve todos los horarios libres, y una barbería tiene unos 19

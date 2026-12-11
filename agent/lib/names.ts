@@ -1,5 +1,6 @@
 import { defineState } from "eve/context";
 import { stripLinks } from "./links";
+import { stringsUnder } from "./outputs";
 import { normalize } from "./text";
 import { extractTimes } from "./times";
 
@@ -20,9 +21,7 @@ export const knownNames = defineState<readonly string[]>("miagendita.known-names
 
 /** Todos los `name` de una salida, estén donde estén. */
 export function namesIn(output: unknown): string[] {
-  if (Array.isArray(output)) return output.flatMap(namesIn);
-  if (typeof output !== "object" || output === null) return [];
-  return Object.entries(output).flatMap(([key, value]) => (key === "name" && typeof value === "string" ? [value] : namesIn(value)));
+  return stringsUnder(output, "name");
 }
 
 export function rememberNames(output: unknown): void {
