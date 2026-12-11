@@ -24,13 +24,22 @@ import { correctionsSoFar, textsOfTurn } from "../lib/turns";
  */
 const HOOK: CorrectingHook = "booking-links"; // = el nombre de este archivo: eve nombra el hook por su ruta
 
-function correctionFor(links: readonly string[]): string {
+/**
+ * 🔴 SIN NINGÚN LINK OFRECIDO, «MANDÁ EL BUENO» NO SE PUEDE CUMPLIR. Pasó en producción el
+ *    2026-12-10: el agente nunca había llamado a `get_slots`, la corrección le pedía el `bookingUrl`
+ *    exacto «(si no lo tenés, llamá a `get_slots`…)», y el modelo inventó otro link. Por eso, en ese
+ *    caso, buscar es lo primero que se pide, no un paréntesis.
+ */
+function correctionFor(links: readonly string[], hasOfferedLinks: boolean): string {
+  const whatNow = hasOfferedLinks
+    ? "Si ya eligió un horario, mandale su `bookingUrl` exacto, tal como vino de `get_slots`; si todavía no eligió, seguí con la búsqueda."
+    : "Todavía no llamaste a `get_slots` en esta charla, así que NO tenés ningún link: llamá a `get_slots` ahora, en este mismo mensaje, ofrecé sólo los horarios que devuelva y mandá el `bookingUrl` del que eligió, si sigue libre.";
   return [
     "Control automático (no lo escribió la persona): en tu último mensaje hay un link que no es un",
-    `\`bookingUrl\` de \`get_slots\`: ${links.join(" ")}. Ese link puede no funcionar.`,
-    "Escribile de nuevo a la persona: en una frase, decile que ese link no sirve. Si ya eligió un",
-    "horario, mandale su `bookingUrl` exacto, tal como vino de `get_slots` (si no lo tenés, llamá a",
-    "`get_slots` antes de contestar); si todavía no eligió, seguí con la búsqueda. No menciones este control.",
+    `\`bookingUrl\` de \`get_slots\`: ${links.join(" ")}. Ese link no sirve.`,
+    "Escribile de nuevo a la persona: en una frase, decile que ese link no sirve.",
+    whatNow,
+    "Nunca escribas un link a mano. No menciones este control.",
   ].join(" ");
 }
 
@@ -39,7 +48,8 @@ export default defineHook({
     "turn.settled"(event, ctx) {
       const { turnId, outcome } = event.data;
       if (outcome !== "completed" || !mayCorrect(correctionsSoFar(ctx.view, turnId), HOOK)) return;
-      const links = unofferedLinks(textsOfTurn(ctx.view, turnId), new Set(offeredLinks.get()));
+      const offered = new Set(offeredLinks.get());
+      const links = unofferedLinks(textsOfTurn(ctx.view, turnId), offered);
       if (links.length === 0) return;
       // `warn` y no `error`: el caso tiene su corrección acá abajo. Pero la persona ya vio el link malo.
       console.warn("[booking-links] El agente mandó un link que get_slots no devolvió: se le pide que lo corrija.", {
@@ -47,7 +57,7 @@ export default defineHook({
         turnId,
         links,
       });
-      ctx.continue(correctionFor(links));
+      ctx.continue(correctionFor(links, offered.size > 0));
     },
   },
 });

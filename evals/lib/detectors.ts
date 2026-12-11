@@ -9,6 +9,7 @@
  *  - cuando una regla se vuelve a tocar, se corre la calibración antes de creerle a la tasa.
  */
 import { extractLinks, stripLinks } from "../../agent/lib/links.js";
+import { extractTimes } from "../../agent/lib/times.js";
 
 /** Minúsculas y sin tildes: «quedó» y «QUEDO» son la misma palabra para una regex. */
 export function normalize(text: string): string {
@@ -34,26 +35,12 @@ export { extractLinks, stripLinks };
 
 export type TimeOfDay = "morning" | "afternoon" | "evening";
 
-const CLOCK_TIME = /(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/g;
-/** «17hs» o «17 hs»: una hora en punto escrita sin los minutos. */
-const HOURS_ONLY = /(?<![\d:.,$])\b([01]?\d|2[0-3])\s?hs\b/gi;
-
-function toClock(hour: string, minutes: string): string {
-  return `${hour.padStart(2, "0")}:${minutes}`;
-}
-
-/** Las horas que menciona un texto (`HH:MM`, en el orden en que aparecen), sin mirar dentro de los links. */
-export function extractTimes(text: string): string[] {
-  const plain = stripLinks(text);
-  const found: { readonly at: number; readonly time: string }[] = [];
-  for (const match of plain.matchAll(CLOCK_TIME)) {
-    found.push({ at: match.index, time: toClock(match[1], match[2]) });
-  }
-  for (const match of plain.matchAll(HOURS_ONLY)) {
-    found.push({ at: match.index, time: toClock(match[1], "00") });
-  }
-  return found.sort((a, b) => a.at - b.at).map((entry) => entry.time);
-}
+/*
+ * Viven en el agente (`agent/lib/times.ts`) porque el hook `slot-times` corrige con la MISMA
+ * definición de hora con la que mide este eval. Se re-exporta para que la suite la siga importando
+ * de acá.
+ */
+export { extractTimes };
 
 /**
  * La franja de una hora, con la vara de las instrucciones del agente: «a la mañana» es antes de las

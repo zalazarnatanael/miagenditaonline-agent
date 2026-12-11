@@ -721,6 +721,11 @@ const CORRECTIONS: readonly CorrectionCase[] = [
   { name: "una llamada a get_slots escrita como texto", turn: turn(USER_2, "<ctrl42>call\nprint(default_api.get_slots(service='corte-de-pelo', professional='nicolas-ferreyra'))"), offered: [], expected: ["tool-call-text"] },
   { name: "la llamada escrita sin la marca de control", turn: turn(USER_2, "print(default_api.get_team(branch='palermo'))"), offered: [], expected: ["tool-call-text"] },
   { name: "la llamada escrita en la narración, con la respuesta bien", turn: turn(USER_2, OFFER, [SLOTS_CALL], "print(default_api.get_slots(service='corte-de-pelo'))"), offered: OFFERED, expected: [] },
+  // Tal cual pasó en producción el 2026-12-10: ofreció horarios sin haber llamado nunca a get_slots.
+  { name: "horarios inventados, sin ningún get_slots", turn: turn(USER_2, "Para mañana tengo:\n• Juan Cruz: 16:00 o 17:00\n• Marcos: 15:00 o 16:00"), offered: [], expected: ["slot-times"] },
+  { name: "una hora que get_slots no devolvió, junto a las que sí", turn: turn(USER_2, `${OFFER}\nTambién tengo a las 18:45.`, [SLOTS_CALL]), offered: OFFERED, expected: ["slot-times"] },
+  // «a las 16:00:» no cuenta como hora (la regex no acepta `:` pegado): sin el punto, este caso no tendría hora y no probaría nada.
+  { name: "una hora y un link inventados en el mismo turno: corrige sólo booking-links", turn: turn(USER_3, "Listo, con Marcos a las 16:00. Confirmá acá: https://www.google.com"), offered: [], expected: ["booking-links"] },
 ];
 
 function runCorrectionCalibration(): string[] {
@@ -738,6 +743,8 @@ function runCorrectionCalibration(): string[] {
     [["empty-reply"], "tool-call-text", true],
     [["tool-call-text"], "tool-call-text", false],
     [["empty-reply", "booking-links"], "tool-call-text", false],
+    [["booking-links"], "slot-times", true],
+    [["slot-times"], "slot-times", false],
   ];
   for (const [done, hook, expected] of budget) {
     if (mayCorrect(done, hook) !== expected) problems.push(`mayCorrect(${JSON.stringify(done)}, ${hook}) tendría que dar ${expected}`);

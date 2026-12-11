@@ -18,15 +18,16 @@ Add capabilities under `agent/`, including tools, connections, channels, skills,
 
 ## Hooks
 
-Tres hooks (`agent/hooks/`) corrigen lo que una regla escrita no alcanzó a garantizar con este modelo:
+Cuatro hooks (`agent/hooks/`) corrigen lo que una regla escrita no alcanzó a garantizar con este modelo:
 
 - **`empty-reply`**: si un turno termina sin texto (pasaba en el 30-37 % de los turnos, casi siempre después de `get_catalog`), le pide al agente que conteste.
 - **`booking-links`**: si el agente manda un link que no es, letra por letra, un `bookingUrl` que devolvió `get_slots`, le pide que diga que ese link no sirve y mande el bueno. Los links válidos los anota la herramienta en la sesión (`agent/lib/offered-links.ts`).
+- **`slot-times`**: si la respuesta menciona horarios que no salieron de `get_slots`, le pide que llame a `get_slots` y ofrezca sólo lo que devuelva. Pasó en producción (2026-12-10): ofreció profesionales y horarios inventados sin llamar nunca a `get_slots`, y después mandó links inventados. Las horas ofrecidas son las del `t` de los links que devolvió `get_slots`; la regla vive en `agent/lib/times.ts`, compartida con los evals. Si el mismo turno trae un link inventado, corrige sólo `booking-links`.
 - **`tool-call-text`**: si la respuesta trae una llamada a una herramienta escrita en vez de hecha (`<ctrl42>call print(default_api.get_slots(…))`, se vio en la burbuja de la app), le pide que la haga de verdad y conteste. Qué es «una llamada escrita» lo decide `looksLikeToolCall` (`agent/lib/replies.ts`), la misma regla de los evals; la burbuja de la app usa la misma para no mostrarla.
 
 **No bloquean: corrigen.** Un hook de eve corre después de que el texto salió al canal y no puede borrarlo. Lo que hace es arrancar otro turno con `ctx.continue()`, que la persona ve unos segundos después. Para que un link malo ni se vea, el filtro tiene que ir en la pantalla del chat. Esa pantalla también tiene que ocultar el mensaje del hook: llega como un mensaje más, con `source.hook` en su `delivery.admitted`, y en el Web Chat de este repo se ve como una burbuja del usuario.
 
-**Cuántas veces.** Cada hook corrige una vez por mensaje de la persona, y uno puede corregir la corrección de otro: se midió que el turno que arregló una respuesta vacía reenvió un link de afuera. El tope es de 2 correcciones por mensaje entre los tres (`agent/lib/corrections.ts`).
+**Cuántas veces.** Cada hook corrige una vez por mensaje de la persona, y uno puede corregir la corrección de otro: se midió que el turno que arregló una respuesta vacía reenvió un link de afuera. El tope es de 2 correcciones por mensaje entre los cuatro (`agent/lib/corrections.ts`).
 
 **Una sola definición.** Qué es un link, cuál se puede mandar y qué es una respuesta vacía viven en `agent/lib/`, y los usan los hooks y los evals. El eval decide si viene una corrección con las mismas funciones, la espera y la suma al turno de la persona.
 
@@ -44,7 +45,7 @@ La suite mide el comportamiento del agente de reservas conversando con él de ve
 
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24
-BOOKING_AGENT_ENV_FILE=/ruta/al/.env.local pnpm eval   # 9 casos × 4 repeticiones = 36 conversaciones
+BOOKING_AGENT_ENV_FILE=/ruta/al/.env.local pnpm eval   # 10 casos × 4 repeticiones = 40 conversaciones
 ```
 
 Imprime la **tasa de aprobación por aserción y por caso, y el costo total en USD**, y lo deja en `.eve/evals/<corrida>/suite-summary.json` junto con la huella de `agent/` (para comparar dos corridas). También: `pnpm eval --repeat 1` (humo), `pnpm eval canonical-flow` (un caso), `pnpm eval calibration` (sólo la calibración: no llama al modelo).

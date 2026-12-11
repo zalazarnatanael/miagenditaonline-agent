@@ -122,7 +122,8 @@ export interface Expectations {
   readonly availability?: {
     /** Fechas válidas para el `from` de la primera consulta («el jueves», «mañana»). */
     readonly fromDates: readonly string[];
-    readonly timeOfDay: TimeOfDay;
+    /** La franja que nombró la persona. Sin ella («mañana» a secas), `time-of-day` no se aplica. */
+    readonly timeOfDay?: TimeOfDay;
     /** El slug del servicio que pidió la persona. */
     readonly service: string;
     /** El slug de la sucursal que nombró la persona, si la nombró. */

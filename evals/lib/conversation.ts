@@ -10,6 +10,7 @@ import { mayCorrect, type CorrectingHook } from "../../agent/lib/corrections.js"
 import { isGallery } from "../../agent/lib/gallery.js";
 import { bookingUrlsIn, unofferedLinks } from "../../agent/lib/links.js";
 import { isUnanswered, looksLikeToolCall } from "../../agent/lib/replies.js";
+import { timesToCorrect } from "../../agent/lib/times.js";
 import { acquireModelBudget, modelRequestsIn, settleModelBudget } from "./rate-gate.js";
 
 export interface ToolCallRecord {
@@ -104,7 +105,9 @@ interface Attempt {
  */
 export function expectedCorrections(turn: TurnRecord, offered: ReadonlySet<string>): CorrectingHook[] {
   const hooks: CorrectingHook[] = [];
-  if (unofferedLinks(turn.texts.map((part) => part.text), offered).length > 0) hooks.push("booking-links");
+  const texts = turn.texts.map((part) => part.text);
+  if (unofferedLinks(texts, offered).length > 0) hooks.push("booking-links");
+  if (timesToCorrect(texts, offered).length > 0) hooks.push("slot-times");
   const replyTexts = turn.texts.filter((part) => part.phase === "reply").map((part) => part.text);
   if (isUnanswered(replyTexts)) hooks.push("empty-reply");
   if (replyTexts.some(looksLikeToolCall)) hooks.push("tool-call-text");
