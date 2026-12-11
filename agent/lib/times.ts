@@ -1,4 +1,4 @@
-import { stripLinks, unofferedLinks } from "./links";
+import { stripLinks } from "./links";
 
 /**
  * 🕐 Las horas que menciona el agente, y cuáles ofreció de verdad.
@@ -44,16 +44,10 @@ export function timesOfLinks(links: Iterable<string>): Set<string> {
 }
 
 /**
- * Las horas que el hook `slot-times` tiene que corregir en un turno: las que no salieron de ningún
- * `bookingUrl` ofrecido, sin repetir.
- *
- * 🔑 SI EL TURNO TRAE ADEMÁS UN LINK INVENTADO, NINGUNA: ese turno lo corrige `booking-links`, que en
- *    una charla sin links ofrecidos ya pide llamar a `get_slots`. Dos correcciones del mismo turno
- *    serían dos respuestas de más. La regla vive acá, y no en cada hook, para que el hook y los
- *    evals no puedan separarse.
+ * Las horas de `texts` que no salieron de ningún `bookingUrl` ofrecido, sin repetir. Si el turno las
+ * corrige `slot-times` u otro hook lo decide `inventedData` (`agent/lib/invented.ts`).
  */
-export function timesToCorrect(texts: readonly string[], offeredLinks: ReadonlySet<string>): string[] {
-  if (unofferedLinks(texts, offeredLinks).length > 0) return [];
+export function unofferedTimes(texts: readonly string[], offeredLinks: ReadonlySet<string>): string[] {
   const offeredTimes = timesOfLinks(offeredLinks);
   return [...new Set(texts.flatMap(extractTimes))].filter((time) => !offeredTimes.has(time));
 }

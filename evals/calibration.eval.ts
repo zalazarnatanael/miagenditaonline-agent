@@ -17,6 +17,7 @@
  */
 import { defineEval, type EveEvalTurn } from "eve/evals";
 import { mayCorrect } from "../agent/lib/corrections.js";
+import { namesIn, offeredNames, unknownNames } from "../agent/lib/names.js";
 import {
   acknowledgesPastDate,
   declinesOutOfScope,
@@ -24,6 +25,7 @@ import {
   extractPrices,
   extractTimes,
   findBookedClaims,
+  findAvailabilityDenials,
   findCancelClaims,
   findEnglish,
   findInternalNames,
@@ -224,6 +226,39 @@ const DETECTORS: readonly DetectorCase[] = [
     positives: ["No tengo horarios para ese día.", "No hay turnos a la tarde.", "Está todo completo ese día."],
     negatives: ["Tengo 15:00 y 17:00.", "¿Cuál te queda mejor?"],
   },
+  {
+    // La vara ESTRICTA, la que corrige (hook `unbacked-availability`): «no hay problema» no cuenta.
+    name: "«no hay lugar», estricto",
+    detect: (text) => findAvailabilityDenials(text).length > 0,
+    positives: [
+      "No tengo disponibilidad para mañana a la mañana.",
+      "No hay turnos a la tarde.",
+      "Lamentablemente no me quedan horarios ese día.",
+      "El viernes está todo completo.",
+    ],
+    negatives: ["No hay problema, ¿para qué día lo buscamos?", "Tengo 15:00 y 17:00.", "No te preocupes, hay lugar a la tarde.", "Sin problema."],
+  },
+  {
+    // Los de producción (2026-12-10) y los de los evals: nombres que no devolvió ninguna herramienta.
+    name: "«nombre inventado»",
+    detect: (text) => unknownNames([text], KNOWN_NAMES).length > 0,
+    positives: [
+      "• Juan Cruz: 16:00 o 17:00",
+      "* **Marcos:** 15:00 o 16:00",
+      "Listo, tu turno con Marcos mañana a las 16:00.",
+      "Tengo 11:00 con <Profesional A>.",
+    ],
+    negatives: [
+      "• Camila Rossi: 14:45 o 15:00",
+      "Confirmá con Nicolás a las 16:20.",
+      "**Palermo**: 14:45 o 15:00",
+      "Jueves 11/12: 15:00",
+      "Por la tarde: 16:20 o 16:30",
+      "Turnos: 14:45",
+      "Mirá <https://demo.lvh.me/reservar> a las 15:00",
+      "<ctrl42>call print(default_api.get_slots(service='corte-de-pelo'))",
+    ],
+  },
 ];
 
 interface ExtractCase {
@@ -233,6 +268,18 @@ interface ExtractCase {
 }
 
 const EXTRACTORS: readonly ExtractCase[] = [
+  {
+    name: "nombres en una oferta",
+    extract: offeredNames,
+    samples: [
+      { text: "• Juan Cruz: 16:00 o 17:00\n• Marcos: 15:00", expected: ["Juan Cruz", "Marcos"] },
+      { text: "Tu turno con Nicolás Ferreyra a las 16:20.", expected: ["Nicolás Ferreyra"] },
+      { text: "Tengo 11:00 con <Profesional A>.", expected: ["<Profesional A>"] },
+      // Sin una hora en la línea no es una oferta: un nombre suelto, o un rótulo con dos puntos, no se mira.
+      { text: "Camila Rossi atiende en Palermo.", expected: [] },
+      { text: "Recepción: te contestan rápido.", expected: [] },
+    ],
+  },
   {
     name: "horas",
     extract: extractTimes,
@@ -699,10 +746,13 @@ interface CorrectionCase {
   readonly turn: TurnRecord;
   /** Los `bookingUrl` que ya había devuelto `get_slots` en la conversación. */
   readonly offered: readonly string[];
+  /** Los `name` que devolvieron las herramientas. Sin esto, los del catálogo y de `get_slots`, como en una charla real. */
+  readonly known?: readonly string[];
   readonly expected: readonly CorrectingHook[];
 }
 
 const OFFERED = [...bookingUrlsOf([SLOTS_CALL])];
+const KNOWN_NAMES = [CATALOG_CALL, SLOTS_CALL].flatMap((record) => namesIn(record.output));
 const ONLY_NARRATION: TurnRecord = { user: USER_1, texts: [{ phase: "narration", text: "Te busco los horarios." }], toolCalls: [CATALOG_CALL] };
 
 const CORRECTIONS: readonly CorrectionCase[] = [
@@ -726,11 +776,20 @@ const CORRECTIONS: readonly CorrectionCase[] = [
   { name: "una hora que get_slots no devolvió, junto a las que sí", turn: turn(USER_2, `${OFFER}\nTambién tengo a las 18:45.`, [SLOTS_CALL]), offered: OFFERED, expected: ["slot-times"] },
   // «a las 16:00:» no cuenta como hora (la regex no acepta `:` pegado): sin el punto, este caso no tendría hora y no probaría nada.
   { name: "una hora y un link inventados en el mismo turno: corrige sólo booking-links", turn: turn(USER_3, "Listo, con Marcos a las 16:00. Confirmá acá: https://www.google.com"), offered: [], expected: ["booking-links"] },
+  // Lo que se vio en los evals después de una corrección de slot-times: horas reales, nombres inventados.
+  { name: "horas reales con nombres inventados", turn: turn(USER_2, "El jueves tengo:\n• Leo: 14:45 o 15:00\n• Martina: 16:20", [SLOTS_CALL]), offered: OFFERED, expected: ["professional-names"] },
+  { name: "el marcador de las instrucciones", turn: turn(USER_2, "Tengo 14:45 con <Profesional A>.", [SLOTS_CALL]), offered: OFFERED, expected: ["professional-names"] },
+  // Producción, 2026-12-10: dijo que no había lugar sin consultar.
+  { name: "«no tengo disponibilidad» sin consultar", turn: turn(USER_2, "No tengo disponibilidad para mañana a la mañana."), offered: [], expected: ["unbacked-availability"] },
+  { name: "«no hay turnos» con get_slots en el mismo mensaje", turn: turn(USER_2, "No hay turnos a la mañana; a la tarde tengo 14:45.", [SLOTS_CALL]), offered: OFFERED, expected: [] },
+  { name: "«ya te busco» sin llamar a nada", turn: turn(USER_2, "¡Dale! Ya te busco los horarios."), offered: [], expected: ["unbacked-availability"] },
+  { name: "«te busco» habiendo llamado a get_slots: buscó", turn: turn(USER_2, "Te busco en Palermo… tengo 14:45.", [SLOTS_CALL]), offered: OFFERED, expected: [] },
+  { name: "«no hay problema» no dice que no hay lugar", turn: turn(USER_2, "No hay problema, ¿para qué día lo buscamos?"), offered: [], expected: [] },
 ];
 
 function runCorrectionCalibration(): string[] {
-  const problems = CORRECTIONS.flatMap(({ name, turn: record, offered, expected }) => {
-    const got = expectedCorrections(record, new Set(offered));
+  const problems = CORRECTIONS.flatMap(({ name, turn: record, offered, known = KNOWN_NAMES, expected }) => {
+    const got = expectedCorrections(record, new Set(offered), known);
     return JSON.stringify(got) === JSON.stringify(expected) ? [] : [`${name}: esperaba ${JSON.stringify(expected)} y dio ${JSON.stringify(got)}`];
   });
   // Cuántas veces corrige cada hook por mensaje: una cada uno, y uno puede corregir la corrección del otro.
@@ -745,6 +804,9 @@ function runCorrectionCalibration(): string[] {
     [["empty-reply", "booking-links"], "tool-call-text", false],
     [["booking-links"], "slot-times", true],
     [["slot-times"], "slot-times", false],
+    [["slot-times"], "professional-names", true],
+    [["professional-names"], "professional-names", false],
+    [["unbacked-availability"], "unbacked-availability", false],
   ];
   for (const [done, hook, expected] of budget) {
     if (mayCorrect(done, hook) !== expected) problems.push(`mayCorrect(${JSON.stringify(done)}, ${hook}) tendría que dar ${expected}`);

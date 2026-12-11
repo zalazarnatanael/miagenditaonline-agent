@@ -18,16 +18,20 @@ Add capabilities under `agent/`, including tools, connections, channels, skills,
 
 ## Hooks
 
-Cuatro hooks (`agent/hooks/`) corrigen lo que una regla escrita no alcanzó a garantizar con este modelo:
+Seis hooks (`agent/hooks/`) corrigen lo que una regla escrita no alcanzó a garantizar con este modelo:
 
 - **`empty-reply`**: si un turno termina sin texto (pasaba en el 30-37 % de los turnos, casi siempre después de `get_catalog`), le pide al agente que conteste.
 - **`booking-links`**: si el agente manda un link que no es, letra por letra, un `bookingUrl` que devolvió `get_slots`, le pide que diga que ese link no sirve y mande el bueno. Los links válidos los anota la herramienta en la sesión (`agent/lib/offered-links.ts`).
-- **`slot-times`**: si la respuesta menciona horarios que no salieron de `get_slots`, le pide que llame a `get_slots` y ofrezca sólo lo que devuelva. Pasó en producción (2026-12-10): ofreció profesionales y horarios inventados sin llamar nunca a `get_slots`, y después mandó links inventados. Las horas ofrecidas son las del `t` de los links que devolvió `get_slots`; la regla vive en `agent/lib/times.ts`, compartida con los evals. Si el mismo turno trae un link inventado, corrige sólo `booking-links`.
+- **`slot-times`**: si la respuesta menciona horarios que no salieron de `get_slots`, le pide que llame a `get_slots` y ofrezca sólo lo que devuelva. Pasó en producción (2026-12-10): ofreció profesionales y horarios inventados sin llamar nunca a `get_slots`, y después mandó links inventados. Las horas ofrecidas son las del `t` de los links que devolvió `get_slots`; la regla vive en `agent/lib/times.ts`, compartida con los evals.
+- **`professional-names`**: si la respuesta le da a quien atiende un nombre que no devolvió ninguna herramienta (`get_slots`, `get_team` o `get_catalog`), le pide que use los de `get_slots`. Se vio «Juan Cruz» y «Marcos» en producción, «Leo» y «Martina» con horarios reales en los evals, y «<Profesional A>», el marcador de las instrucciones. La regla es `unknownNames` (`agent/lib/names.ts`).
+- **`unbacked-availability`**: si la respuesta dice «no hay lugar» sin haber consultado `get_slots` en ese mensaje, o promete buscar («ya te busco…») sin llamar a nada, le pide que consulte. Las frases las deciden `findAvailabilityDenials` y `findSearchPromises` (`agent/lib/claims.ts`). eve no permite obligar al modelo a llamar una herramienta: ésta es la red.
 - **`tool-call-text`**: si la respuesta trae una llamada a una herramienta escrita en vez de hecha (`<ctrl42>call print(default_api.get_slots(…))`, se vio en la burbuja de la app), le pide que la haga de verdad y conteste. Qué es «una llamada escrita» lo decide `looksLikeToolCall` (`agent/lib/replies.ts`), la misma regla de los evals; la burbuja de la app usa la misma para no mostrarla.
 
 **No bloquean: corrigen.** Un hook de eve corre después de que el texto salió al canal y no puede borrarlo. Lo que hace es arrancar otro turno con `ctx.continue()`, que la persona ve unos segundos después. Para que un link malo ni se vea, el filtro tiene que ir en la pantalla del chat. Esa pantalla también tiene que ocultar el mensaje del hook: llega como un mensaje más, con `source.hook` en su `delivery.admitted`, y en el Web Chat de este repo se ve como una burbuja del usuario.
 
-**Cuántas veces.** Cada hook corrige una vez por mensaje de la persona, y uno puede corregir la corrección de otro: se midió que el turno que arregló una respuesta vacía reenvió un link de afuera. El tope es de 2 correcciones por mensaje entre los cuatro (`agent/lib/corrections.ts`).
+**Cuántas veces.** Cada hook corrige una vez por mensaje de la persona, y uno puede corregir la corrección de otro: se midió que el turno que arregló una respuesta vacía reenvió un link de afuera. El tope es de 2 correcciones por mensaje entre los seis (`agent/lib/corrections.ts`).
+
+**Uno por turno, para los datos inventados.** Si un turno trae a la vez un link, horarios, nombres o una afirmación inventada, corrige UNO, el de más daño: `booking-links`, después `slot-times`, después `professional-names`, después `unbacked-availability`. Todas sus correcciones terminan pidiendo consultar `get_slots`, y dos para el mismo turno serían dos respuestas de más. Lo decide `inventedData` (`agent/lib/invented.ts`): la usan los cuatro hooks y los evals, así que no pueden separarse.
 
 **Una sola definición.** Qué es un link, cuál se puede mandar y qué es una respuesta vacía viven en `agent/lib/`, y los usan los hooks y los evals. El eval decide si viene una corrección con las mismas funciones, la espera y la suma al turno de la persona.
 

@@ -1,4 +1,7 @@
-import { deliveries, parts, reply, turns, type ContentObservation, type SessionView } from "eve/events";
+import { calls, deliveries, parts, reply, turns, type ContentObservation, type SessionView } from "eve/events";
+import type { TurnEvidence } from "./invented";
+import { knownNames } from "./names";
+import { offeredLinks } from "./offered-links";
 import { hasWords, looksLikeToolCall } from "./replies";
 
 /**
@@ -44,6 +47,21 @@ export function textsOfTurn(view: SessionView, turnId: string): string[] {
  *    referencia (`valueRef`), y uno que no es texto (un archivo) también contesta. No se puede probar
  *    que esté vacía, y pedirle al agente que conteste algo que ya contestó es peor que no pedírselo.
  */
+/**
+ * Lo que necesita `inventedData` para decidir sobre un turno, sacado de la sesión. Los links y los
+ * nombres salen del estado, que anotan las herramientas al devolver: una salida grande puede venir
+ * por referencia y no adentro de la vista.
+ */
+export function turnEvidence(view: SessionView, turnId: string): TurnEvidence {
+  return {
+    texts: textsOfTurn(view, turnId),
+    replyTexts: reply(view, turnId).flatMap(inlineText),
+    calledTools: calls(view, { turnId }).map((call) => call.name),
+    offeredLinks: new Set(offeredLinks.get()),
+    knownNames: knownNames.get(),
+  };
+}
+
 export function turnAnswered(view: SessionView, turnId: string): boolean {
   return reply(view, turnId).some((part) => (typeof part.value === "string" ? hasWords(part.value) : true));
 }

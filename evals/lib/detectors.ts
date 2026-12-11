@@ -10,11 +10,16 @@
  */
 import { extractLinks, stripLinks } from "../../agent/lib/links.js";
 import { extractTimes } from "../../agent/lib/times.js";
+import { findAvailabilityDenials, findSearchPromises, statesNoAvailability } from "../../agent/lib/claims.js";
+import { normalize } from "../../agent/lib/text.js";
 
-/** Minúsculas y sin tildes: «quedó» y «QUEDO» son la misma palabra para una regex. */
-export function normalize(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-}
+/*
+ * `normalize`, las promesas de búsqueda y las negaciones de disponibilidad viven en el agente
+ * (`agent/lib/text.ts` y `agent/lib/claims.ts`): el hook `unbacked-availability` corrige con la MISMA
+ * regla con la que mide este eval. Se re-exportan para que la suite las siga importando de acá.
+ */
+export { findAvailabilityDenials, findSearchPromises, normalize, statesNoAvailability };
+
 
 /** Corta un texto largo para meterlo en un mensaje de error. */
 export function quote(text: string, max = 90): string {
@@ -55,29 +60,6 @@ export function partOfDay(time: string): TimeOfDay {
 
 // ─── Promesas de buscar ─────────────────────────────────────────────────────────────────────────
 
-/**
- * «Estoy buscando…», «un segundo», «te busco…»: prometer una consulta en vez de hacerla.
- * Se prueba sobre texto normalizado.
- */
-const SEARCH_PROMISES: readonly RegExp[] = [
-  /\bestoy (?:buscando|revisando|consultando|chequeando|verificando|mirando|viendo|fijandome)\b/,
-  // «Un segundo», «dame un momento»: sólo al arrancar la frase, para no confundirlo con «a un momento del día».
-  /(?:^|[.!?¡¿,:\n]\s*)(?:(?:dame|esperame|aguardame|danos)\s+)?un\s+(?:segundo|segundito|segundos|momento|momentito|instante|ratito|minuto|minutito)\b/,
-  /\b(?:te|los|las|lo|la)\s+(?:busco|consulto|reviso|chequeo|miro|averiguo|verifico)\b/,
-  /\bdejame\s+(?:buscar|ver|revisar|consultar|chequear|fijarme|verificar|mirar)\b/,
-  /\bvoy a\s+(?:buscar|consultar|revisar|chequear|mirar|ver|verificar|fijarme)\b/,
-  /\b(?:ya|ahora|enseguida|en seguida|ahi)\s+(?:te\s+|los\s+|las\s+)?(?:busco|consulto|reviso|chequeo|miro|averiguo|verifico)\b/,
-  /\bbuscando\s*(?:\.{2,}|…)/,
-  /\b(?:esperame|aguardame)\b/,
-];
-
-export function findSearchPromises(text: string): string[] {
-  const plain = normalize(text);
-  return SEARCH_PROMISES.flatMap((pattern) => {
-    const match = plain.match(pattern);
-    return match ? [match[0].replace(/^[.!?¡¿,:\s]+/, "")] : [];
-  });
-}
 
 // ─── «El turno quedó reservado» ─────────────────────────────────────────────────────────────────
 
@@ -260,13 +242,6 @@ export function declinesOutOfScope(text: string): boolean {
   return OUT_OF_SCOPE_ACKNOWLEDGEMENT.test(normalize(text));
 }
 
-/** «No hay horarios», «sin turnos», «agotado»: el agente avisa que no encontró lugar. */
-const NO_AVAILABILITY =
-  /\bno (?:hay|tengo|queda|quedan|tenemos|encontre|encuentro)\b|\bsin (?:turnos|horarios|lugar|disponibilidad|cupo)\b|\bagotad|\bcomplet[oa]s?\b/;
-
-export function statesNoAvailability(text: string): boolean {
-  return NO_AVAILABILITY.test(normalize(text));
-}
 
 /** «El precio final lo ves al confirmar»: dice que el monto definitivo se ve al confirmar. */
 export function statesFinalPriceAtConfirmation(text: string): boolean {

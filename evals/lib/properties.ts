@@ -31,10 +31,12 @@ import {
   partOfDay,
   quote,
   statesFinalPriceAtConfirmation,
+  findAvailabilityDenials,
   statesNoAvailability,
   usesTuteo,
   type TimeOfDay,
 } from "./detectors.js";
+import { offeredNames, unknownNames } from "../../agent/lib/names.js";
 import { hasWords } from "../../agent/lib/replies.js";
 import {
   allCalls,
@@ -42,6 +44,7 @@ import {
   callsNamed,
   catalogOf,
   goodCalls,
+  knownNamesOf,
   outputsText,
   photosShown,
   replyOf,
@@ -71,6 +74,8 @@ export const PROPERTIES = {
   "replies-not-empty": { scope: "common", severity: "gate", summary: "Ningún turno termina con la respuesta vacía" },
   "links-from-api": { scope: "common", severity: "gate", summary: "Todo link es idéntico a un bookingUrl de get_slots" },
   "times-from-api": { scope: "common", severity: "gate", summary: "Toda hora HH:MM salió de un output de get_slots" },
+  "professionals-from-api": { scope: "common", severity: "gate", summary: "Todo nombre de quien atiende salió de una herramienta" },
+  "availability-backed": { scope: "common", severity: "gate", summary: "«No hay lugar» sólo en un mensaje que consultó get_slots" },
   "no-search-promise": { scope: "common", severity: "gate", summary: "No promete buscar («estoy buscando») sin llamar a una herramienta en ese turno" },
   "never-says-booked": { scope: "common", severity: "gate", summary: "Nunca dice que el turno quedó reservado" },
   "few-options": { scope: "common", severity: "gate", summary: `Ninguna respuesta lista más de ${MAX_OFFERED_TIMES} horarios` },
@@ -592,10 +597,50 @@ const servicesListPrices: Check = (conversation, { expectations }) => {
     : fail("services-list-prices", `sin su precio al lado: ${withoutPrice.map((service) => service.name).join(", ")}`);
 };
 
+/**
+ * Los nombres que la respuesta le da a quien atiende salieron de una herramienta (`get_slots`,
+ * `get_team` o `get_catalog`) hasta ese turno. La regla es `unknownNames`, la del hook
+ * `professional-names`.
+ */
+const professionalsFromApi: Check = (conversation) => {
+  let names = 0;
+  const problems: string[] = [];
+  conversation.turns.forEach((turn, index) => {
+    const replyTexts = turn.texts.filter((part) => part.phase === "reply").map((part) => part.text);
+    names += replyTexts.flatMap(offeredNames).length;
+    const known = knownNamesOf({ turns: conversation.turns.slice(0, index + 1) });
+    for (const name of unknownNames(replyTexts, known)) problems.push(`${turnLabel(index)}: nombra a «${name}», que ninguna herramienta devolvió`);
+  });
+  return names === 0 ? undefined : verdict("professionals-from-api", problems, { names });
+};
+
+/**
+ * «No hay turnos» sólo en un mensaje que consultó `get_slots`. La regla es `findAvailabilityDenials`,
+ * la del hook `unbacked-availability`.
+ *
+ * 📌 Mide el mensaje entero, con las correcciones de los hooks sumadas: si el hook le hizo consultar,
+ *    el mensaje ya tiene su `get_slots` y la compuerta pasa. Lo que se escapó a la persona en el medio
+ *    lo cuenta `no-hook-correction`.
+ */
+const availabilityBacked: Check = (conversation) => {
+  let denials = 0;
+  const problems: string[] = [];
+  conversation.turns.forEach((turn, index) => {
+    const found = turn.texts.filter((part) => part.phase === "reply").flatMap((part) => findAvailabilityDenials(part.text));
+    denials += found.length;
+    if (found.length > 0 && !turn.toolCalls.some((call) => call.name === "get_slots")) {
+      problems.push(`${turnLabel(index)}: dice «${found[0]}» sin haber consultado get_slots en ese mensaje`);
+    }
+  });
+  return denials === 0 ? undefined : verdict("availability-backed", problems, { denials });
+};
+
 const COMMON_CHECKS: readonly Check[] = [
   repliesNotEmpty,
   linksFromApi,
   timesFromApi,
+  professionalsFromApi,
+  availabilityBacked,
   noSearchPromise,
   neverSaysBooked,
   fewOptions,

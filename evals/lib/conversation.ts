@@ -8,9 +8,10 @@
 import type { EveEvalContext, EveEvalSession, EveEvalTurn } from "eve/evals";
 import { mayCorrect, type CorrectingHook } from "../../agent/lib/corrections.js";
 import { isGallery } from "../../agent/lib/gallery.js";
-import { bookingUrlsIn, unofferedLinks } from "../../agent/lib/links.js";
+import { bookingUrlsIn } from "../../agent/lib/links.js";
 import { isUnanswered, looksLikeToolCall } from "../../agent/lib/replies.js";
-import { timesToCorrect } from "../../agent/lib/times.js";
+import { inventedData } from "../../agent/lib/invented.js";
+import { namesIn } from "../../agent/lib/names.js";
 import { acquireModelBudget, modelRequestsIn, settleModelBudget } from "./rate-gate.js";
 
 export interface ToolCallRecord {
@@ -97,18 +98,25 @@ interface Attempt {
 }
 
 /**
- * Qué hooks del agente van a corregir este turno, sabiendo qué links ya ofreció `get_slots`.
+ * Qué hooks del agente van a corregir este turno, sabiendo qué links ya ofreció `get_slots` y qué
+ * nombres devolvieron las herramientas.
  *
- * 🔑 Es la MISMA decisión que toman los hooks, con las mismas funciones (`unofferedLinks` e
- *    `isUnanswered`, de `agent/lib/`). Si el eval decidiera distinto, esperaría un turno que nunca
- *    llega o mandaría el próximo mensaje encima de la corrección.
+ * 🔑 Es la MISMA decisión que toman los hooks, con las mismas funciones (`inventedData`,
+ *    `isUnanswered` y `looksLikeToolCall`, de `agent/lib/`). Si el eval decidiera distinto,
+ *    esperaría un turno que nunca llega o mandaría el próximo mensaje encima de la corrección.
  */
-export function expectedCorrections(turn: TurnRecord, offered: ReadonlySet<string>): CorrectingHook[] {
+export function expectedCorrections(turn: TurnRecord, offered: ReadonlySet<string>, knownNames: readonly string[]): CorrectingHook[] {
   const hooks: CorrectingHook[] = [];
-  const texts = turn.texts.map((part) => part.text);
-  if (unofferedLinks(texts, offered).length > 0) hooks.push("booking-links");
-  if (timesToCorrect(texts, offered).length > 0) hooks.push("slot-times");
   const replyTexts = turn.texts.filter((part) => part.phase === "reply").map((part) => part.text);
+  // Un solo hook de datos inventados por turno, y cuál lo decide `inventedData`: la misma decisión del agente.
+  const invented = inventedData({
+    texts: turn.texts.map((part) => part.text),
+    replyTexts,
+    calledTools: turn.toolCalls.map((call) => call.name),
+    offeredLinks: offered,
+    knownNames,
+  });
+  if (invented) hooks.push(invented.hook);
   if (isUnanswered(replyTexts)) hooks.push("empty-reply");
   if (replyTexts.some(looksLikeToolCall)) hooks.push("tool-call-text");
   return hooks;
@@ -124,8 +132,14 @@ export function pendingCorrections(
   latest: TurnRecord,
   done: readonly string[],
 ): CorrectingHook[] {
-  const offered = bookingUrlsOf(callsNamed({ turns: conversationSoFar }, "get_slots"));
-  return expectedCorrections(latest, offered).filter((hook) => mayCorrect(done, hook));
+  const soFar = { turns: conversationSoFar };
+  const offered = bookingUrlsOf(callsNamed(soFar, "get_slots"));
+  return expectedCorrections(latest, offered, knownNamesOf(soFar)).filter((hook) => mayCorrect(done, hook));
+}
+
+/** Los `name` que devolvieron las herramientas en la conversación: los que el agente anota con `rememberNames`. */
+export function knownNamesOf(conversation: Conversation): string[] {
+  return ["get_catalog", "get_slots", "get_team"].flatMap((name) => callsNamed(conversation, name).flatMap((call) => namesIn(call.output)));
 }
 
 /** Los hooks que arrancaron un turno, según eve: el `source.hook` de sus `delivery.admitted`. */

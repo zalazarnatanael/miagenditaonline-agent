@@ -1,6 +1,7 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { fetchBookingApi } from "../lib/booking-api";
+import { rememberNames } from "../lib/names";
 
 export default defineTool({
   description:
@@ -15,6 +16,9 @@ export default defineTool({
       .describe("El slug de una sucursal del catálogo. Sin esto, todas."),
   }),
   async execute(input, ctx) {
-    return fetchBookingApi("/api/booking-agent/team", input, ctx.abortSignal);
+    const team = await fetchBookingApi("/api/booking-agent/team", input, ctx.abortSignal);
+    // 👤 Quién atiende: los únicos nombres de gente que el agente puede usar (ver `professional-names`).
+    rememberNames(team);
+    return team;
   },
 });

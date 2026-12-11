@@ -1,8 +1,7 @@
 import { defineHook } from "eve/hooks";
 import { mayCorrect, type CorrectingHook } from "../lib/corrections";
-import { offeredLinks } from "../lib/offered-links";
-import { timesToCorrect } from "../lib/times";
-import { correctionsSoFar, textsOfTurn } from "../lib/turns";
+import { inventedData } from "../lib/invented";
+import { correctionsSoFar, turnEvidence } from "../lib/turns";
 
 /**
  * 🕐 SI EL AGENTE OFRECIÓ HORARIOS QUE NO SALIERON DE `get_slots`, los busca de verdad.
@@ -13,8 +12,8 @@ import { correctionsSoFar, textsOfTurn } from "../lib/turns";
  * corrección inventó otro. El link era el síntoma: sin `get_slots` no hay link verdadero que mandar.
  * Este hook corta la falla un turno antes, en la oferta.
  *
- * 📌 Qué horas corrige lo decide `timesToCorrect` (`agent/lib/times.ts`), la misma regla de los
- *    evals. Cuántas veces, `mayCorrect`.
+ * 📌 Si el turno lo corrige este hook u otro lo decide `inventedData` (`agent/lib/invented.ts`), la
+ *    misma decisión de los evals. Cuántas veces, `mayCorrect`.
  */
 const HOOK: CorrectingHook = "slot-times"; // = el nombre de este archivo: eve nombra el hook por su ruta
 
@@ -33,8 +32,9 @@ export default defineHook({
     "turn.settled"(event, ctx) {
       const { turnId, outcome } = event.data;
       if (outcome !== "completed" || !mayCorrect(correctionsSoFar(ctx.view, turnId), HOOK)) return;
-      const times = timesToCorrect(textsOfTurn(ctx.view, turnId), new Set(offeredLinks.get()));
-      if (times.length === 0) return;
+      const invented = inventedData(turnEvidence(ctx.view, turnId));
+      if (invented?.hook !== HOOK) return;
+      const times = invented.found;
       console.warn("[slot-times] El agente mencionó horarios que get_slots no devolvió: se le pide que los busque.", {
         sessionId: ctx.session.id,
         turnId,

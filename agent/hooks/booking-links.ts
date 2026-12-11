@@ -1,8 +1,7 @@
 import { defineHook } from "eve/hooks";
 import { mayCorrect, type CorrectingHook } from "../lib/corrections";
-import { unofferedLinks } from "../lib/links";
-import { offeredLinks } from "../lib/offered-links";
-import { correctionsSoFar, textsOfTurn } from "../lib/turns";
+import { inventedData } from "../lib/invented";
+import { correctionsSoFar, turnEvidence } from "../lib/turns";
 
 /**
  * 🔗 RED DE SEGURIDAD PARA LOS LINKS: si el agente manda un link que no es un `bookingUrl` que
@@ -48,16 +47,18 @@ export default defineHook({
     "turn.settled"(event, ctx) {
       const { turnId, outcome } = event.data;
       if (outcome !== "completed" || !mayCorrect(correctionsSoFar(ctx.view, turnId), HOOK)) return;
-      const offered = new Set(offeredLinks.get());
-      const links = unofferedLinks(textsOfTurn(ctx.view, turnId), offered);
-      if (links.length === 0) return;
+      // Si el turno lo corrige este hook u otro, lo decide `inventedData`: uno por turno, el de más daño.
+      const evidence = turnEvidence(ctx.view, turnId);
+      const invented = inventedData(evidence);
+      if (invented?.hook !== HOOK) return;
+      const links = invented.found;
       // `warn` y no `error`: el caso tiene su corrección acá abajo. Pero la persona ya vio el link malo.
       console.warn("[booking-links] El agente mandó un link que get_slots no devolvió: se le pide que lo corrija.", {
         sessionId: ctx.session.id,
         turnId,
         links,
       });
-      ctx.continue(correctionFor(links, offered.size > 0));
+      ctx.continue(correctionFor(links, evidence.offeredLinks.size > 0));
     },
   },
 });

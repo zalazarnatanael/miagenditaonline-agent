@@ -1,6 +1,7 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { fetchBookingApi } from "../lib/booking-api";
+import { rememberNames } from "../lib/names";
 import { rememberOfferedLinks } from "../lib/offered-links";
 
 /**
@@ -72,6 +73,8 @@ export default defineTool({
     // 🔗 Cada `bookingUrl` queda anotado en la sesión: son los únicos links que el agente puede
     //    mandar, y el hook `booking-links` le hace corregir cualquier otro.
     rememberOfferedLinks(slots);
+    // 👤 Y quién atiende cada horario: los nombres que el hook `professional-names` acepta.
+    rememberNames(slots);
     return slots;
   },
 });
