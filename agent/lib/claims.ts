@@ -1,3 +1,4 @@
+import { stripLinks } from "./links";
 import { normalize } from "./text";
 
 /**
@@ -45,9 +46,17 @@ export function findSearchPromises(text: string): string[] {
  */
 const WAITS_FOR_THE_PERSON = /(?<!\p{L})(?:si\s|decime\b|indicame\b)/iu;
 
-/** Las oraciones de un texto que no son preguntas ni esperan a la persona. */
+/**
+ * Las oraciones que prometen sin esperar a la persona: las que van ANTES de la primera pregunta, y sin
+ * «si…», «decime…» ni «indicame…». Lo que viene después de una pregunta depende de la respuesta: en
+ * «¿Me decís qué servicio? Así te busco el horario» todavía no hay nada que buscar (suite del
+ * 2026-12-11: la corrección le hizo contestar «_Se cortó_»). Los links se sacan antes, porque su `?`
+ * no es una pregunta.
+ */
 function unconditionalSentences(text: string): string[] {
-  return (text.match(/[^.!?…\n]+[.!?…]*/g) ?? []).filter((sentence) => !sentence.endsWith("?") && !WAITS_FOR_THE_PERSON.test(sentence));
+  const sentences = stripLinks(text).match(/[^.!?…\n]+[.!?…]*/g) ?? [];
+  const firstQuestion = sentences.findIndex((sentence) => sentence.endsWith("?"));
+  return sentences.slice(0, firstQuestion < 0 ? sentences.length : firstQuestion).filter((sentence) => !WAITS_FOR_THE_PERSON.test(sentence));
 }
 
 /**

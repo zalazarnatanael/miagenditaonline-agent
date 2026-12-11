@@ -15,7 +15,8 @@ import { correctionsSoFar, turnEvidence } from "../lib/turns";
  * turno que afirmó sin consultar.
  *
  * 📌 Qué frases cuentan lo deciden `findSearchPromises` y `findAvailabilityDenials`
- *    (`agent/lib/claims.ts`); si el turno lo corrige este hook u otro, `inventedData`.
+ *    (`agent/lib/claims.ts`); qué respalda un «no hay», `denialIsBacked`; y si el turno lo corrige
+ *    este hook u otro, `inventedData` (los dos en `agent/lib/invented.ts`).
  */
 const HOOK: CorrectingHook = "unbacked-availability"; // = el nombre de este archivo: eve nombra el hook por su ruta
 

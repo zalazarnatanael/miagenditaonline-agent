@@ -28,6 +28,8 @@ export interface TurnEvidence {
   readonly offeredLinks: ReadonlySet<string>;
   /** Los `name` que devolvieron las herramientas en la charla. */
   readonly knownNames: readonly string[];
+  /** Cuántos horarios trajo el último `get_slots` de la charla; `null` si no consultó o si volvió con error. */
+  readonly lastSlotsCount: number | null;
 }
 
 export type InventedDataHook = Extract<CorrectingHook, "booking-links" | "slot-times" | "professional-names" | "unbacked-availability">;
@@ -50,9 +52,23 @@ export function inventedData(turn: TurnEvidence): InventedData | null {
   return null;
 }
 
-/** «Te busco…» sin haber llamado a NINGUNA herramienta, o «no hay» sin haber consultado `get_slots`, en el turno. */
+/** «Te busco…» sin haber llamado a NINGUNA herramienta en el turno, o «no hay» sin respaldo. */
 function unbackedClaims(turn: TurnEvidence): string[] {
   const promises = turn.calledTools.length === 0 ? turn.replyTexts.flatMap(findSearchPromises) : [];
-  const denials = turn.calledTools.includes("get_slots") ? [] : turn.replyTexts.flatMap(findAvailabilityDenials);
+  const denials = denialIsBacked(turn) ? [] : turn.replyTexts.flatMap(findAvailabilityDenials);
   return [...promises, ...denials];
+}
+
+/**
+ * Un «no hay» está respaldado si consultó `get_slots` en el turno, o si la última consulta de la charla
+ * vino vacía: entonces repite lo que ya vio. En la suite del 2026-12-11, el mensaje anterior había
+ * consultado el jueves a la tarde sin encontrar nada; corregirlo le hizo consultar lo mismo, y la
+ * persona leyó dos veces que no había lugar.
+ *
+ * 📌 Si la última consulta trajo horarios, un «no hay» sin volver a consultar no está respaldado: lo
+ *    más probable es que hable de otro día o de otra franja. Lo usa también la compuerta
+ *    `availability-backed` de los evals.
+ */
+export function denialIsBacked(turn: Pick<TurnEvidence, "calledTools" | "lastSlotsCount">): boolean {
+  return turn.calledTools.includes("get_slots") || turn.lastSlotsCount === 0;
 }

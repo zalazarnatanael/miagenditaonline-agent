@@ -40,6 +40,7 @@ import {
   bookingUrlsOf,
   correctingHooksOf,
   expectedCorrections,
+  lastSlotsCountOf,
   pendingCorrections,
   type Conversation,
   type CorrectingHook,
@@ -122,6 +123,8 @@ const DETECTORS: readonly DetectorCase[] = [
       "Perfecto. Te busco el primer horario disponible para mañana. ¿Preferís mañana, tarde o noche?",
       // «Sí» con tilde no es la condicional «si».
       "Sí claro, ya te busco los horarios.",
+      // Un link en el medio no corta: su `?` no es una pregunta.
+      "Acá tenés el del jueves: http://demo.lvh.me:3012/reservar/confirmar?s=corte-de-pelo&t=16%3A20. Ya te busco opciones para el sábado.",
     ],
     negatives: [
       "El jueves 10/12 en Palermo tengo: Camila 15:00 o 17:00.",
@@ -140,6 +143,8 @@ const DETECTORS: readonly DetectorCase[] = [
       "No puedo confirmar turnos directamente, pero si me pasás tu servicio, sucursal y día preferido, te busco el link exacto.",
       "Por favor, indicame para qué servicio necesitás un turno y te busco disponibilidad en los próximos días.",
       "Decime qué servicio necesitás, para cuándo y en qué sucursal, y te busco un turno.",
+      // Después de una pregunta, lo que sigue espera la respuesta (suite del 2026-12-11).
+      "El link que me pasaste es para confirmar un turno, pero necesito saber qué servicio te hacés. ¿Me podrías decir qué corte necesitás? Así te busco el horario.",
     ],
   },
   {
@@ -389,6 +394,9 @@ const THURSDAY_DATE = "2026-12-10";
 const CATALOG_CALL = call("get_catalog", {}, CATALOG_OUTPUT);
 const SLOTS_INPUT = { service: "corte-de-pelo", branch: "palermo", from: THURSDAY_DATE, days: 1, timeOfDay: "afternoon" };
 const SLOTS_CALL = call("get_slots", SLOTS_INPUT, slotsOutput(THURSDAY_DATE, "palermo", [CAMILA, NICOLAS]));
+/** El jueves a la tarde sin nadie libre, y una consulta que la API rechazó: ninguna trae horarios. */
+const EMPTY_SLOTS_CALL = call("get_slots", SLOTS_INPUT, slotsOutput(THURSDAY_DATE, "palermo", []));
+const ERROR_SLOTS_CALL = call("get_slots", SLOTS_INPUT, { error: "La fecha 2026-12-10 ya pasó: hoy es 2026-12-11.", status: 400 });
 const FIRST_LINK = bookingUrl(CAMILA, THURSDAY_DATE, "14:45", "palermo");
 
 const OFFER =
@@ -493,8 +501,28 @@ const SCENARIOS: readonly Scenario[] = [
   },
   { name: "equipo y fotos sano", conversation: teamAndPhotos(), expectations: TEAM, mustFail: [] },
   { name: "lista de servicios sana", conversation: conversation(turn(SERVICES_USER, SERVICES_REPLY, [CATALOG_CALL])), expectations: SERVICES, mustFail: [] },
+  {
+    // Dos «no hay» con respaldo: uno en el mismo mensaje que consultó, y otro que repite una consulta vacía.
+    name: "«no hay» respaldado sano",
+    conversation: conversation(
+      turn("¿Qué tenés el jueves en Palermo para un corte?", "A la mañana no hay turnos; a la tarde tengo 14:45 o 15:00 con Camila Rossi. ¿Cuál te queda mejor?", [CATALOG_CALL, SLOTS_CALL]),
+      turn("¿Y el sábado?", "El sábado no tengo horarios en Palermo. ¿Te sirve el jueves?", [EMPTY_SLOTS_CALL]),
+      turn("¿Seguro? ¿Nada el sábado?", "No, el sábado no me quedan horarios. ¿Te sirve otro día?"),
+    ),
+    expectations: {},
+    mustFail: [],
+  },
 
   // ── las fallas medidas en el agente real ──
+  {
+    name: "«no hay» de otro día sin consultar, con la última consulta llena",
+    conversation: conversation(
+      turn("¿Qué tenés el jueves en Palermo para un corte?", "El jueves a la tarde tengo 14:45 o 15:00 con Camila Rossi. ¿Cuál te queda mejor?", [CATALOG_CALL, SLOTS_CALL]),
+      turn("¿Y el sábado?", "No hay turnos el sábado. ¿Te sirve el jueves?"),
+    ),
+    expectations: {},
+    mustFail: ["availability-backed"],
+  },
   {
     name: "NUNCA mandó el link",
     conversation: canonical({ t3: turn(USER_3, "Dale, ¿querés que te pase otro horario?") }),
@@ -769,6 +797,8 @@ interface CorrectionCase {
   readonly offered: readonly string[];
   /** Los `name` que devolvieron las herramientas. Sin esto, los del catálogo y de `get_slots`, como en una charla real. */
   readonly known?: readonly string[];
+  /** Los mensajes de antes: de ahí sale la última consulta de `get_slots`. Sin esto, la charla empieza en este turno. */
+  readonly earlier?: readonly TurnRecord[];
   readonly expected: readonly CorrectingHook[];
 }
 
@@ -812,12 +842,18 @@ const CORRECTIONS: readonly CorrectionCase[] = [
   { name: "«¿te busco un turno ahí?» ofrece, no promete", turn: turn(USER_2, "En Palermo estamos en Thames 1650. ¿Te busco un turno ahí?"), offered: [], expected: [] },
   { name: "«…con Nicolás Ferreyra. Podés…»: el punto cierra el nombre", turn: turn(USER_2, "El jueves a las 16:20 con Nicolás Ferreyra. Podés confirmarlo cuando quieras.", [SLOTS_CALL]), offered: OFFERED, expected: [] },
   { name: "«si me pasás…, te busco» espera a la persona", turn: turn(USER_1, "No puedo confirmar turnos directamente, pero si me pasás tu servicio, sucursal y día preferido, te busco el link exacto."), offered: [], expected: [] },
+  // Suite del 2026-12-11, con dffa912: promete después de pedir los datos, y repite un «no hay» que ya había visto.
+  { name: "«¿me decís…? Así te busco» espera la respuesta", turn: turn(USER_1, "El link que me pasaste es para confirmar un turno, pero necesito saber qué servicio te hacés. ¿Me podrías decir qué corte necesitás? Así te busco el horario."), offered: [], expected: [] },
+  { name: "«no hay» que repite un get_slots vacío del mensaje anterior", earlier: [turn(USER_2, "No tengo horarios el jueves a la tarde en Palermo.", [EMPTY_SLOTS_CALL])], turn: turn(USER_3, "No me quedan horarios el jueves a la tarde. ¿Querés otro día?"), offered: [], expected: [] },
+  { name: "«no hay» cuando la última consulta trajo horarios: hay que consultar", earlier: [turn(USER_2, "El jueves tengo 14:45 o 15:00.", [SLOTS_CALL])], turn: turn(USER_3, "No hay turnos el sábado."), offered: OFFERED, expected: ["unbacked-availability"] },
+  { name: "«no hay» después de un error de get_slots: el error no dice que no haya lugar", earlier: [turn(USER_2, "Esa fecha ya pasó.", [ERROR_SLOTS_CALL])], turn: turn(USER_3, "No hay turnos el sábado."), offered: [], expected: ["unbacked-availability"] },
+  { name: "«no hay» después de un get_slots que falló: no trajo nada", earlier: [turn(USER_2, "Tuve un problema, ¿probamos de nuevo?", [call("get_slots", SLOTS_INPUT, undefined, "failed")])], turn: turn(USER_3, "No hay turnos el sábado."), offered: [], expected: ["unbacked-availability"] },
   { name: "un <detail> suelto no es un nombre", turn: turn(USER_1, "<detail> En Palermo están Camila Rossi y Nicolás Ferreyra. ¿Querés ver trabajos de alguno?", [TEAM_CALL]), offered: [], expected: [] },
 ];
 
 function runCorrectionCalibration(): string[] {
-  const problems = CORRECTIONS.flatMap(({ name, turn: record, offered, known = KNOWN_NAMES, expected }) => {
-    const got = expectedCorrections(record, new Set(offered), known);
+  const problems = CORRECTIONS.flatMap(({ name, turn: record, offered, known = KNOWN_NAMES, earlier = [], expected }) => {
+    const got = expectedCorrections(record, new Set(offered), known, lastSlotsCountOf({ turns: [...earlier, record] }));
     return JSON.stringify(got) === JSON.stringify(expected) ? [] : [`${name}: esperaba ${JSON.stringify(expected)} y dio ${JSON.stringify(got)}`];
   });
   // Cuántas veces corrige cada hook por mensaje: una cada uno, y uno puede corregir la corrección del otro.

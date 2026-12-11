@@ -2,7 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { fetchBookingApi } from "../lib/booking-api";
 import { rememberNames } from "../lib/names";
-import { rememberOfferedLinks } from "../lib/offered-links";
+import { rememberSlots } from "../lib/offered-links";
 
 /**
  * 📌 SIN `limit`, 3. Sin tope la API devuelve todos los horarios libres, y una barbería tiene unos 19
@@ -71,8 +71,9 @@ export default defineTool({
       ctx.abortSignal,
     );
     // 🔗 Cada `bookingUrl` queda anotado en la sesión: son los únicos links que el agente puede
-    //    mandar, y el hook `booking-links` le hace corregir cualquier otro.
-    rememberOfferedLinks(slots);
+    //    mandar, y el hook `booking-links` le hace corregir cualquier otro. También cuántos horarios
+    //    trajo: si no trajo ninguno, repetir «no hay» después no es inventar.
+    rememberSlots(slots);
     // 👤 Y quién atiende cada horario: los nombres que el hook `professional-names` acepta.
     rememberNames(slots);
     return slots;

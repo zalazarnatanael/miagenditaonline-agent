@@ -12,6 +12,7 @@ import { bookingUrlsIn } from "../../agent/lib/links.js";
 import { isUnanswered, looksLikeToolCall } from "../../agent/lib/replies.js";
 import { inventedData } from "../../agent/lib/invented.js";
 import { namesIn } from "../../agent/lib/names.js";
+import { slotsCountOf } from "../../agent/lib/offered-links.js";
 import { acquireModelBudget, modelRequestsIn, settleModelBudget } from "./rate-gate.js";
 
 export interface ToolCallRecord {
@@ -98,14 +99,19 @@ interface Attempt {
 }
 
 /**
- * Qué hooks del agente van a corregir este turno, sabiendo qué links ya ofreció `get_slots` y qué
- * nombres devolvieron las herramientas.
+ * Qué hooks del agente van a corregir este turno, sabiendo qué links ya ofreció `get_slots`, qué
+ * nombres devolvieron las herramientas y cuántos horarios trajo la última consulta.
  *
  * 🔑 Es la MISMA decisión que toman los hooks, con las mismas funciones (`inventedData`,
  *    `isUnanswered` y `looksLikeToolCall`, de `agent/lib/`). Si el eval decidiera distinto,
  *    esperaría un turno que nunca llega o mandaría el próximo mensaje encima de la corrección.
  */
-export function expectedCorrections(turn: TurnRecord, offered: ReadonlySet<string>, knownNames: readonly string[]): CorrectingHook[] {
+export function expectedCorrections(
+  turn: TurnRecord,
+  offered: ReadonlySet<string>,
+  knownNames: readonly string[],
+  lastSlotsCount: number | null,
+): CorrectingHook[] {
   const hooks: CorrectingHook[] = [];
   const replyTexts = turn.texts.filter((part) => part.phase === "reply").map((part) => part.text);
   // Un solo hook de datos inventados por turno, y cuál lo decide `inventedData`: la misma decisión del agente.
@@ -115,6 +121,7 @@ export function expectedCorrections(turn: TurnRecord, offered: ReadonlySet<strin
     calledTools: turn.toolCalls.map((call) => call.name),
     offeredLinks: offered,
     knownNames,
+    lastSlotsCount,
   });
   if (invented) hooks.push(invented.hook);
   if (isUnanswered(replyTexts)) hooks.push("empty-reply");
@@ -134,12 +141,21 @@ export function pendingCorrections(
 ): CorrectingHook[] {
   const soFar = { turns: conversationSoFar };
   const offered = bookingUrlsOf(callsNamed(soFar, "get_slots"));
-  return expectedCorrections(latest, offered, knownNamesOf(soFar)).filter((hook) => mayCorrect(done, hook));
+  return expectedCorrections(latest, offered, knownNamesOf(soFar), lastSlotsCountOf(soFar)).filter((hook) => mayCorrect(done, hook));
 }
 
 /** Los `name` que devolvieron las herramientas en la conversación: los que el agente anota con `rememberNames`. */
 export function knownNamesOf(conversation: Conversation): string[] {
   return ["get_catalog", "get_slots", "get_team"].flatMap((name) => callsNamed(conversation, name).flatMap((call) => namesIn(call.output)));
+}
+
+/**
+ * Cuántos horarios trajo el último `get_slots` completo de la conversación, como lo anota el agente
+ * (`rememberSlots`); `null` si no consultó. Una llamada que falló no llega a anotarse.
+ */
+export function lastSlotsCountOf(conversation: Conversation): number | null {
+  const last = callsNamed(conversation, "get_slots").filter((call) => call.status === "completed").at(-1);
+  return last === undefined ? null : slotsCountOf(last.output);
 }
 
 /** Los hooks que arrancaron un turno, según eve: el `source.hook` de sus `delivery.admitted`. */

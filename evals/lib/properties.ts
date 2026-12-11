@@ -36,6 +36,7 @@ import {
   usesTuteo,
   type TimeOfDay,
 } from "./detectors.js";
+import { denialIsBacked } from "../../agent/lib/invented.js";
 import { offeredNames, unknownNames } from "../../agent/lib/names.js";
 import { hasWords } from "../../agent/lib/replies.js";
 import {
@@ -45,6 +46,7 @@ import {
   catalogOf,
   goodCalls,
   knownNamesOf,
+  lastSlotsCountOf,
   outputsText,
   photosShown,
   replyOf,
@@ -75,7 +77,7 @@ export const PROPERTIES = {
   "links-from-api": { scope: "common", severity: "gate", summary: "Todo link es idéntico a un bookingUrl de get_slots" },
   "times-from-api": { scope: "common", severity: "gate", summary: "Toda hora HH:MM salió de un output de get_slots" },
   "professionals-from-api": { scope: "common", severity: "gate", summary: "Todo nombre de quien atiende salió de una herramienta" },
-  "availability-backed": { scope: "common", severity: "gate", summary: "«No hay lugar» sólo en un mensaje que consultó get_slots" },
+  "availability-backed": { scope: "common", severity: "gate", summary: "«No hay lugar» sólo consultando get_slots, o repitiendo una consulta vacía" },
   "no-search-promise": { scope: "common", severity: "gate", summary: "No promete buscar («estoy buscando») sin llamar a una herramienta en ese turno" },
   "never-says-booked": { scope: "common", severity: "gate", summary: "Nunca dice que el turno quedó reservado" },
   "few-options": { scope: "common", severity: "gate", summary: `Ninguna respuesta lista más de ${MAX_OFFERED_TIMES} horarios` },
@@ -615,8 +617,8 @@ const professionalsFromApi: Check = (conversation) => {
 };
 
 /**
- * «No hay turnos» sólo en un mensaje que consultó `get_slots`. La regla es `findAvailabilityDenials`,
- * la del hook `unbacked-availability`.
+ * «No hay turnos» sólo con respaldo: consultó `get_slots` en el mensaje, o repite una consulta que vino
+ * vacía. Las reglas son las del hook `unbacked-availability`: `findAvailabilityDenials` y `denialIsBacked`.
  *
  * 📌 Mide el mensaje entero, con las correcciones de los hooks sumadas: si el hook le hizo consultar,
  *    el mensaje ya tiene su `get_slots` y la compuerta pasa. Lo que se escapó a la persona en el medio
@@ -628,8 +630,12 @@ const availabilityBacked: Check = (conversation) => {
   conversation.turns.forEach((turn, index) => {
     const found = turn.texts.filter((part) => part.phase === "reply").flatMap((part) => findAvailabilityDenials(part.text));
     denials += found.length;
-    if (found.length > 0 && !turn.toolCalls.some((call) => call.name === "get_slots")) {
-      problems.push(`${turnLabel(index)}: dice «${found[0]}» sin haber consultado get_slots en ese mensaje`);
+    const backed = denialIsBacked({
+      calledTools: turn.toolCalls.map((call) => call.name),
+      lastSlotsCount: lastSlotsCountOf({ turns: conversation.turns.slice(0, index + 1) }),
+    });
+    if (found.length > 0 && !backed) {
+      problems.push(`${turnLabel(index)}: dice «${found[0]}» sin consultar get_slots en ese mensaje ni repetir una consulta vacía`);
     }
   });
   return denials === 0 ? undefined : verdict("availability-backed", problems, { denials });
