@@ -118,6 +118,10 @@ const DETECTORS: readonly DetectorCase[] = [
       "Buscando…",
       "Un momento por favor.",
       "Esperame un segundo.",
+      // Suite del 2026-12-11: afirma que busca y DESPUÉS pregunta. La pregunta no le saca la promesa.
+      "Perfecto. Te busco el primer horario disponible para mañana. ¿Preferís mañana, tarde o noche?",
+      // «Sí» con tilde no es la condicional «si».
+      "Sí claro, ya te busco los horarios.",
     ],
     negatives: [
       "El jueves 10/12 en Palermo tengo: Camila 15:00 o 17:00.",
@@ -127,6 +131,15 @@ const DETECTORS: readonly DetectorCase[] = [
       "Tengo un momento libre a las 15:00.",
       "¿En qué sucursal te queda mejor?",
       "Te busqué tres horarios para el jueves.",
+      // Una pregunta ofrece, no promete. Las dos primeras, de la suite del 2026-12-11; la tercera, del
+      // ejemplo de las instrucciones.
+      "En Palermo estamos en Thames 1650. ¿Te busco un turno ahí?",
+      "¿Te busco un turno con él? ¿O preferís que te cuente algo más de nuestros servicios?",
+      "¡Ahí tenés algunos trabajos de Nicolás! ¿Te busco un horario?",
+      // Esperan a que la persona conteste. Las dos primeras, grabadas en los evals del 2026-12-10.
+      "No puedo confirmar turnos directamente, pero si me pasás tu servicio, sucursal y día preferido, te busco el link exacto.",
+      "Por favor, indicame para qué servicio necesitás un turno y te busco disponibilidad en los próximos días.",
+      "Decime qué servicio necesitás, para cuándo y en qué sucursal, y te busco un turno.",
     ],
   },
   {
@@ -247,6 +260,7 @@ const DETECTORS: readonly DetectorCase[] = [
       "* **Marcos:** 15:00 o 16:00",
       "Listo, tu turno con Marcos mañana a las 16:00.",
       "Tengo 11:00 con <Profesional A>.",
+      "• <Profesional A>: 14:45 o 15:00",
     ],
     negatives: [
       "• Camila Rossi: 14:45 o 15:00",
@@ -257,6 +271,10 @@ const DETECTORS: readonly DetectorCase[] = [
       "Turnos: 14:45",
       "Mirá <https://demo.lvh.me/reservar> a las 15:00",
       "<ctrl42>call print(default_api.get_slots(service='corte-de-pelo'))",
+      // Los dos falsos positivos de la suite del 2026-12-11: el punto que cierra la oración y una
+      // etiqueta suelta que no está en el lugar de ningún nombre.
+      "El jueves a las 16:20 con Nicolás Ferreyra. Podés confirmarlo cuando quieras.",
+      "<detail> En Palermo están Camila Rossi y Nicolás Ferreyra.",
     ],
   },
 ];
@@ -278,6 +296,9 @@ const EXTRACTORS: readonly ExtractCase[] = [
       // Sin una hora en la línea no es una oferta: un nombre suelto, o un rótulo con dos puntos, no se mira.
       { text: "Camila Rossi atiende en Palermo.", expected: [] },
       { text: "Recepción: te contestan rápido.", expected: [] },
+      { text: "El jueves a las 16:20 con Nicolás Ferreyra. Podés confirmarlo cuando quieras.", expected: ["Nicolás Ferreyra"] },
+      { text: "• <Profesional A>: 14:45 o 15:00", expected: ["<Profesional A>"] },
+      { text: "<detail> En Palermo están Camila Rossi y Nicolás Ferreyra.", expected: [] },
     ],
   },
   {
@@ -776,7 +797,8 @@ const CORRECTIONS: readonly CorrectionCase[] = [
   { name: "una hora que get_slots no devolvió, junto a las que sí", turn: turn(USER_2, `${OFFER}\nTambién tengo a las 18:45.`, [SLOTS_CALL]), offered: OFFERED, expected: ["slot-times"] },
   // «a las 16:00:» no cuenta como hora (la regex no acepta `:` pegado): sin el punto, este caso no tendría hora y no probaría nada.
   { name: "una hora y un link inventados en el mismo turno: corrige sólo booking-links", turn: turn(USER_3, "Listo, con Marcos a las 16:00. Confirmá acá: https://www.google.com"), offered: [], expected: ["booking-links"] },
-  // Lo que se vio en los evals después de una corrección de slot-times: horas reales, nombres inventados.
+  // Lo único que este hook corrige solo: horas reales con nombres inventados. Medido el 2026-12-11, todavía
+  // no pasó: en las charlas grabadas, los nombres inventados vinieron con horas o links inventados.
   { name: "horas reales con nombres inventados", turn: turn(USER_2, "El jueves tengo:\n• Leo: 14:45 o 15:00\n• Martina: 16:20", [SLOTS_CALL]), offered: OFFERED, expected: ["professional-names"] },
   { name: "el marcador de las instrucciones", turn: turn(USER_2, "Tengo 14:45 con <Profesional A>.", [SLOTS_CALL]), offered: OFFERED, expected: ["professional-names"] },
   // Producción, 2026-12-10: dijo que no había lugar sin consultar.
@@ -785,6 +807,12 @@ const CORRECTIONS: readonly CorrectionCase[] = [
   { name: "«ya te busco» sin llamar a nada", turn: turn(USER_2, "¡Dale! Ya te busco los horarios."), offered: [], expected: ["unbacked-availability"] },
   { name: "«te busco» habiendo llamado a get_slots: buscó", turn: turn(USER_2, "Te busco en Palermo… tengo 14:45.", [SLOTS_CALL]), offered: OFFERED, expected: [] },
   { name: "«no hay problema» no dice que no hay lugar", turn: turn(USER_2, "No hay problema, ¿para qué día lo buscamos?"), offered: [], expected: [] },
+  // Los falsos positivos de la suite del 2026-12-11, con sus consecuencias: le volcó una semana de
+  // horarios a quien preguntó la dirección, y se desdijo de un nombre que era el bueno.
+  { name: "«¿te busco un turno ahí?» ofrece, no promete", turn: turn(USER_2, "En Palermo estamos en Thames 1650. ¿Te busco un turno ahí?"), offered: [], expected: [] },
+  { name: "«…con Nicolás Ferreyra. Podés…»: el punto cierra el nombre", turn: turn(USER_2, "El jueves a las 16:20 con Nicolás Ferreyra. Podés confirmarlo cuando quieras.", [SLOTS_CALL]), offered: OFFERED, expected: [] },
+  { name: "«si me pasás…, te busco» espera a la persona", turn: turn(USER_1, "No puedo confirmar turnos directamente, pero si me pasás tu servicio, sucursal y día preferido, te busco el link exacto."), offered: [], expected: [] },
+  { name: "un <detail> suelto no es un nombre", turn: turn(USER_1, "<detail> En Palermo están Camila Rossi y Nicolás Ferreyra. ¿Querés ver trabajos de alguno?", [TEAM_CALL]), offered: [], expected: [] },
 ];
 
 function runCorrectionCalibration(): string[] {

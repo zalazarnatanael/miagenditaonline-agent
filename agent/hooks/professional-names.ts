@@ -6,10 +6,14 @@ import { correctionsSoFar, turnEvidence } from "../lib/turns";
 /**
  * 👤 SI EL AGENTE NOMBRÓ A ALGUIEN QUE NO DEVOLVIÓ NINGUNA HERRAMIENTA, lo corrige.
  *
- * Pasó en producción (demo, 2026-12-10): ofreció a «Juan Cruz» y a «Marcos», que no existen. Y en los
- * evals, después de que `slot-times` le hizo consultar `get_slots`, siguió ofreciendo los horarios
- * reales a nombre de «Leo» y «Martina». Otra vez escribió «<Profesional A>»: el marcador de las
+ * Pasó en producción (demo, 2026-12-10): ofreció a «Juan Cruz» y a «Marcos», que no existen. En los
+ * evals, a «Leo» y a «Martina», y otra vez escribió «<Profesional A>»: el marcador de las
  * instrucciones, tal cual.
+ *
+ * 📌 Medido el 2026-12-11 sobre las 291 charlas grabadas de los evals: hubo 8 turnos con nombres
+ *    inventados, y los 8 traían también horas o links inventados, que corrigen primero `slot-times` o
+ *    `booking-links`. Este hook corrige solo cuando las horas y el link son reales y los nombres no.
+ *    Todavía no pasó: es la red para cuando pase.
  *
  * 📌 Qué es un nombre inventado lo decide `unknownNames` (`agent/lib/names.ts`); si el turno lo
  *    corrige este hook u otro, `inventedData`. Las dos, iguales en los evals.

@@ -11,7 +11,7 @@ import { extractTimes } from "./times";
  * `professional-names` y la compuerta `professionals-from-api` de los evals, con la misma regla.
  *
  * Pasó en producción (demo, 2026-12-10): ofreció a «Juan Cruz» y a «Marcos», que no existen. En los
- * evals, «Leo» y «Martina» con horarios reales, y «<Profesional A>», el marcador de las instrucciones.
+ * evals, a «Leo» y a «Martina», y «<Profesional A>», el marcador de las instrucciones.
  */
 
 const MAX_REMEMBERED_NAMES = 300;
@@ -38,23 +38,29 @@ const NOT_PEOPLE = new Set([
   "turno", "turnos", "horario", "horarios", "opcion", "opciones", "disponibilidad", "sucursal", "sucursales",
 ]);
 
-const NAME = "[A-ZÁÉÍÓÚÑ][\\p{L}'.]*(?:\\s+[A-ZÁÉÍÓÚÑ][\\p{L}'.]*){0,3}";
-/** El rótulo de una línea de oferta: «• Camila Rossi: 14:45 o 15:00». */
-const OFFER_LINE = new RegExp(`^\\s*(?:[•*\\-]\\s*)?(${NAME})\\s*:`, "u");
-/** «Con X», en una línea que tiene una hora: «a las 16:00 con Marcos». */
-const WITH_NAME = new RegExp(`\\bcon\\s+(${NAME})`, "gu");
 /**
- * Un marcador de plantilla que se filtró: «<Profesional A>». Un `<dominio.com>` no lo es, y
- * `<ctrl42>` tampoco: es un token de control del modelo, y de esa falla se ocupa `tool-call-text`.
+ * Un nombre: hasta cuatro palabras con mayúscula. El punto no entra. En «…a las 09:00 con Nicolás
+ * Ferreyra. Podés confirmar…» termina la oración, y con el punto adentro salía «Nicolás Ferreyra.
+ * Podés», un desconocido: en la suite del 2026-12-11 el agente se desdijo de un nombre que era el bueno.
  */
-const PLACEHOLDER = /<(?!ctrl\d+>)([\p{L}][^<>\n.]{0,39})>/gu;
+const NAME = "[A-ZÁÉÍÓÚÑ][\\p{L}']*(?:\\s+[A-ZÁÉÍÓÚÑ][\\p{L}']*){0,3}";
+/**
+ * O un marcador de plantilla en el lugar del nombre: «<Profesional A>». Sólo en ese lugar. Un
+ * `<detail>` suelto al principio de una respuesta no nombra a nadie: corregirlo como nombre hizo que
+ * el modelo escribiera en el chat la llamada a `get_catalog`. Un `<dominio.com>` tampoco es marcador.
+ */
+const PLACEHOLDER = "<\\p{L}[^<>\\n.]{0,39}>";
+const WHO = `${NAME}|${PLACEHOLDER}`;
+/** El rótulo de una línea de oferta: «• Camila Rossi: 14:45 o 15:00». */
+const OFFER_LINE = new RegExp(`^\\s*(?:[•*\\-]\\s*)?(${WHO})\\s*:`, "u");
+/** «Con X», en una línea que tiene una hora: «a las 16:00 con Marcos». */
+const WITH_NAME = new RegExp(`\\bcon\\s+(${WHO})`, "gu");
 
-/** Los nombres que un texto le da a quien atiende, sin repetir. */
+/** Los nombres que un texto le da a quien atiende, sin repetir: sólo en las líneas que tienen una hora. */
 export function offeredNames(text: string): string[] {
   const found: string[] = [];
   for (const raw of stripLinks(text).split("\n")) {
     const line = raw.replace(/\*\*/g, "");
-    for (const match of line.matchAll(PLACEHOLDER)) found.push(`<${match[1]}>`);
     if (extractTimes(line).length === 0) continue;
     const label = line.match(OFFER_LINE)?.[1];
     if (label) found.push(label);

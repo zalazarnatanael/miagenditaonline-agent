@@ -20,12 +20,34 @@ const SEARCH_PROMISES: readonly RegExp[] = [
   /\b(?:esperame|aguardame)\b/,
 ];
 
+/**
+ * Sólo las promesas que no dependen de la persona. «¿Te busco un horario?» es una oferta: es la
+ * pregunta que enseñan las instrucciones (el ejemplo del equipo). «Si me pasás el día, te busco…» e
+ * «indicame el servicio y te busco…» tampoco prometen: no hay nada que buscar hasta que la persona
+ * conteste. En la suite del 2026-12-11, 2 de las 4 correcciones de `unbacked-availability` fueron
+ * por preguntas así, y en una el agente le volcó una semana de horarios a quien había preguntado la
+ * dirección. Las condicionales aparecieron al repetir la decisión sobre las 291 charlas grabadas.
+ *
+ * 📌 Las negaciones NO se filtran así: «¿te busco a la tarde, que a la mañana no hay turnos?» afirma
+ *    que no hay, aunque lo diga dentro de una pregunta.
+ */
 export function findSearchPromises(text: string): string[] {
-  const plain = normalize(text);
+  const plain = normalize(unconditionalSentences(text).join("\n"));
   return SEARCH_PROMISES.flatMap((pattern) => {
     const match = plain.match(pattern);
     return match ? [match[0].replace(/^[.!?¡¿,:\s]+/, "")] : [];
   });
+}
+
+/**
+ * «Si…», «decime…», «indicame…»: lo que sigue espera a que la persona conteste. Se mira CON tildes:
+ * «Sí claro, ya te busco» promete, y sin tildes empezaría con «si».
+ */
+const WAITS_FOR_THE_PERSON = /(?<!\p{L})(?:si\s|decime\b|indicame\b)/iu;
+
+/** Las oraciones de un texto que no son preguntas ni esperan a la persona. */
+function unconditionalSentences(text: string): string[] {
+  return (text.match(/[^.!?…\n]+[.!?…]*/g) ?? []).filter((sentence) => !sentence.endsWith("?") && !WAITS_FOR_THE_PERSON.test(sentence));
 }
 
 /**
